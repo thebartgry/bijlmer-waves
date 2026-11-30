@@ -29,18 +29,17 @@ details .en {font-size:13px}
 <script src="events.js"></script>
 </head>
 <body><main>
-<header><h1>Bijlmer ArenA</h1><nav id="dates" aria-label="Kies een dag · Choose a day"></nav></header>
+<header><h1>Druktemeter Bijlmer ArenA</h1><nav id="dates" aria-label="Kies een dag · Choose a day"></nav></header>
 <p id="message" role="status"></p>
 <noscript>Schakel JavaScript in. / Please enable JavaScript.</noscript>
 <section id="forecast" hidden>
-<figure><figcaption>Evenementendrukte <span class="en" lang="en">Event crowds</span></figcaption>
+<figure><figcaption lang="en">Predicted event crowds</figcaption>
 <div class="plot"><canvas id="chart" role="img"></canvas><div id="now" hidden><span id="now-label"></span><i aria-hidden="true"></i></div></div></figure>
-<table aria-label="Evenementen en kleurlegenda · Event schedules and colour key"><thead><tr>
-<th scope="col">Evenement<span class="en" lang="en">Event</span></th><th scope="col">Deuren<span class="en" lang="en">Doors</span></th>
-<th scope="col">Aanvang<span class="en" lang="en">Start</span></th><th scope="col">Verw. einde<span class="en" lang="en">Est. end</span></th>
-</tr></thead><tbody id="events"></tbody></table>
+<table lang="en" aria-label="Event schedules and colour key">
+<thead><tr><th scope="col">Event</th><th scope="col">Doors</th><th scope="col">Start</th><th scope="col">Est. end</th></tr></thead>
+<tbody id="events"></tbody></table>
 </section>
-<details><summary>Over deze verwachting <span class="en" lang="en">About this forecast</span></summary>
+<details><summary lang="en">About</summary>
 <p>De tijden komen uit de programma’s van de Johan Cruijff ArenA, AFAS Live, Ziggo Dome en concertorganisator MOJO. Met de verwachte omvang van het publiek en de looptijd naar het station schatten we wanneer bezoekers aankomen en na afloop weer naar het station lopen. <span class="en" lang="en">Times come from the schedules published by the three venues and concert promoter MOJO. We use estimated crowd sizes and walking times to predict when visitors arrive and when they head back to the station.</span></p>
 </details><footer>B. Grijmans</footer>
 </main><script>
@@ -131,7 +130,7 @@ function statusFor(events,date,now,forecast) {
   if (!events.length) return ["Geen evenementen in de agenda voor deze dag.","No events listed for this day."];
   if (!today) {
     const peak=forecast.points.reduce((a,b)=>a.total>=b.total?a:b);
-    return ["De meeste evenementendrukte wordt rond "+clock(peak.t)+" verwacht.",
+    return ["De meeste drukte wordt rond "+clock(peak.t)+" verwacht.",
             "Event crowds are expected to peak around "+clock(peak.t)+"."];
   }
   const ends=events.filter(e=>e.end>now.minute && e.end-now.minute<=45).sort((a,b)=>a.end-b.end);
@@ -149,12 +148,12 @@ function statusFor(events,date,now,forecast) {
     return ["Bezoekers van "+name+" lopen rond deze tijd naar het station.",
             "Visitors leaving "+name+" are expected at the station around now."];
   }
-  if(total>=5) return ["Door de evenementen is het nu waarschijnlijk erg druk op Bijlmer ArenA.",
-                       "The station is likely very busy with event crowds now."];
-  if(total>=2) return ["Door de evenementen is het nu waarschijnlijk druk op Bijlmer ArenA.",
-                       "The station is likely busy with event crowds now."];
-  return ["Er wordt nu weinig extra drukte door evenementen verwacht.",
-          "Little extra crowding from events is expected right now."];
+  if(total>=5) return ["Het is nu erg druk op Bijlmer ArenA.",
+                       "The station is likely very busy with event crowds right now."];
+  if(total>=2) return ["Het is druk op Bijlmer ArenA.",
+                       "The station is likely busy with event crowds right now."];
+  return ["Het is nu rustig op Bijlmer ArenA.",
+          "There is little crowding right now."];
 }
 const $=id=>document.getElementById(id);
 let allEvents, today, selected, events, forecast, weekCeiling=6, previousMessage="";
