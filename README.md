@@ -2,6 +2,9 @@
 
 Estimates extra crowding at Amsterdam Bijlmer ArenA around events at the Johan Cruijff ArenA, Ziggo Dome and AFAS Live. The graph combines a broad arrival wave before each event with a shorter departure wave after it ends. It uses published schedules and rough crowd sizes. Commuter traffic and service disruptions are outside the model.
 
+Live version:
+https://thebartgry.github.io/bijlmer-waves/
+
 ## Run
 
 Open `index.html` locally. For GitHub Pages, publish `main` from `/(root)`. No build step or dependencies.
