@@ -1,38 +1,313 @@
 <!doctype html>
-<html lang="en">
+<html lang="nl">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bijlmer ArenA · Crowd forecast</title>
-  <link rel="stylesheet" href="style.css">
-  <script defer src="events.js"></script>
-  <script defer src="app.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bijlmer ArenA · Drukteverwachting</title>
+<link rel="stylesheet" href="style.css">
+<style>
+header {display:block}
+nav {display:flex;flex-wrap:wrap;gap:4px;margin:12px 0 0}
+nav button {font:inherit;font-size:13px;font-weight:600;background:white;color:#303638;border:1px solid transparent;border-radius:3px;padding:5px 9px;cursor:pointer;text-align:left}
+nav button:hover {background:#f2f4f4}
+nav button[aria-pressed=true] {border-color:#657075}
+.en {display:block;color:#60686b;font-weight:400;font-size:.88em}
+nav small {font-weight:400}
+#message {margin:20px 0 12px;font-size:16px;font-weight:600}
+#message .en {margin-top:2px}
+figure {margin:12px 0 18px}
+canvas {height:255px}
+#now {border-color:#ae5b54}
+figcaption {font-size:13px;font-weight:600}
+figcaption .en, summary .en {display:inline;margin-left:.5em}
+th {font-weight:600}
+#now-label {background:#fff;font-size:10px}
+footer {margin-top:22px;color:#737b7e;font-size:11px}
+details .en {font-size:13px}
+@media(max-width:500px){nav{gap:2px}nav button{padding:4px 6px}canvas{height:230px}}
+</style>
+<script src="events.js"></script>
 </head>
-<body>
-  <main>
-    <header>
-      <h1>Bijlmer ArenA</h1>
-      <select id="day" aria-label="Forecast date"></select>
-    </header>
-    <p id="status" role="status"></p><noscript>Enable JavaScript to view the forecast.</noscript>
-    <div id="forecast" hidden>
-      <figure>
-        <figcaption>Forecast event crowding <span>(relative units)</span></figcaption>
-        <div class="plot">
-          <canvas id="chart" role="img"></canvas>
-          <div id="now" hidden><span id="now-label"></span><i aria-hidden="true"></i></div>
-        </div>
-      </figure>
-      <table aria-label="Event schedules and chart colour key">
-        <thead><tr><th scope="col">Event</th><th scope="col">Doors</th><th scope="col">Start</th><th scope="col">Est. end</th></tr></thead>
-        <tbody id="events"></tbody>
-      </table>
-      <details>
-        <summary>About this forecast</summary>
-        <p>Each band estimates the extra traffic at the station from one venue. Arrivals spread out before a show or match. Departures cluster after the expected finish, allowing time to walk to the station. The scale is shared across dates.</p>
-        <p>Times are local to Amsterdam. Select an event name for its published schedule. The forecast uses manually entered events and assumed crowd sizes. Commuter traffic and service disruptions are outside its scope.</p>
-      </details>
-    </div>
-  </main>
-</body>
-</html>
+<body><main>
+<header><h1>Bijlmer ArenA</h1><nav id="dates" aria-label="Kies een dag · Choose a day"></nav></header>
+<p id="message" role="status"></p>
+<noscript>Schakel JavaScript in. / Please enable JavaScript.</noscript>
+<section id="forecast" hidden>
+<figure><figcaption>Evenementendrukte <span class="en" lang="en">Event crowds</span></figcaption>
+<div class="plot"><canvas id="chart" role="img"></canvas><div id="now" hidden><span id="now-label"></span><i aria-hidden="true"></i></div></div></figure>
+<table aria-label="Evenementen en kleurlegenda · Event schedules and colour key"><thead><tr>
+<th scope="col">Evenement<span class="en" lang="en">Event</span></th><th scope="col">Deuren<span class="en" lang="en">Doors</span></th>
+<th scope="col">Aanvang<span class="en" lang="en">Start</span></th><th scope="col">Verw. einde<span class="en" lang="en">Est. end</span></th>
+</tr></thead><tbody id="events"></tbody></table>
+</section>
+<details><summary>Over deze verwachting <span class="en" lang="en">About this forecast</span></summary>
+<p>De tijden komen uit de programma’s van de Johan Cruijff ArenA, AFAS Live, Ziggo Dome en concertorganisator MOJO. Met de verwachte omvang van het publiek en de looptijd naar het station schatten we wanneer bezoekers aankomen en na afloop weer naar het station lopen. <span class="en" lang="en">Times come from the schedules published by the three venues and concert promoter MOJO. We use estimated crowd sizes and walking times to predict when visitors arrive and when they head back to the station.</span></p>
+</details><footer>B. Grijmans</footer>
+</main><script>
+"use strict";
+const VENUES = {
+  arena: {name:"Johan Cruijff ArenA", colour:"#525b60", walk:9},
+  ziggo: {name:"Ziggo Dome", colour:"#8ca8b6", walk:10},
+  afas: {name:"AFAS Live", colour:"#c4b391", walk:3}
+};
+const keys = Object.keys(VENUES);
+const localClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone:"Europe/Amsterdam", year:"numeric", month:"2-digit", day:"2-digit",
+  hour:"2-digit", minute:"2-digit", hourCycle:"h23"
+});
+function localNow(instant = new Date()) {
+  const p = Object.fromEntries(localClock.formatToParts(instant).map(x => [x.type,x.value]));
+  return {date:[p.year,p.month,p.day].join("-"), minute:60*Number(p.hour)+Number(p.minute)};
+}
+function dayNumber(date) {return Date.parse(date+"T00:00:00Z") / 86400000;}
+function shift(date, days) {return new Date((dayNumber(date)+days)*86400000).toISOString().slice(0,10);}
+function pretty(date, locale) {
+  return new Intl.DateTimeFormat(locale,{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"})
+    .format(new Date(date+"T12:00:00Z"));
+}
+function minutes(s) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) throw Error("time");
+  const [h,m] = s.split(":").map(Number);
+  return h*60+m;
+}
+function clock(t) {
+  const n = (Math.round(t)%1440+1440)%1440;
+  return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+}
+function schedule(e) {
+  if (!e || !Object.hasOwn(VENUES,e.venue) || !Number.isFinite(e.weight) || e.weight<=0 ||
+      typeof e.name!=="string" || !e.name.trim() || !/^https?:\/\//i.test(e.source) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(e.date) || shift(e.date,0)!==e.date) throw Error("event");
+  const doors=minutes(e.doors);
+  let start=minutes(e.start), end=minutes(e.end);
+  if(start<doors) start+=1440;
+  while(end<start) end+=1440;
+  if(end===start || end-doors>=1440) throw Error("duration");
+  return {...e,doors,start,end};
+}
+function wave(t,a,b,c) {
+  if(t<=a || t>=c) return 0;
+  const d=t<b ? (b-t)/(b-a) : (t-b)/(c-b);
+  return (1+Math.cos(Math.PI*d))/2;
+}
+function flows(e,t) {
+  const walk=VENUES[e.venue].walk;
+  const a=e.doors-40-walk, b=e.start+5-walk, leave=e.end+walk;
+  return [e.weight*70/(b-a)*wave(t,a,Math.max(a+5,b-45),b),
+          e.weight*wave(t,leave,leave+15,leave+70)];
+}
+function dayEvents(events,date) {
+  const result=[];
+  for(const e of events) {
+    const offset=(dayNumber(e.date)-dayNumber(date))*1440;
+    const shifted={...e,doors:e.doors+offset,start:e.start+offset,end:e.end+offset};
+    if(offset===0 || (offset===-1440 && shifted.end+VENUES[e.venue].walk+70>0))
+      result.push(shifted);
+  }
+  return result.sort((a,b)=>a.start-b.start);
+}
+function profile(events) {
+  const first=Math.max(0,Math.floor(Math.min(...events.map(e=>e.doors-90))/60)*60);
+  const last=Math.ceil(Math.max(...events.map(e=>e.end+85))/60)*60;
+  const points=[];
+  for(let t=first;t<=last;t+=5) {
+    let incoming=0, outgoing=0;
+    const byVenue={arena:0,ziggo:0,afas:0};
+    for(const e of events) {
+      const [arrive,leave]=flows(e,t);
+      incoming+=arrive; outgoing+=leave; byVenue[e.venue]+=arrive+leave;
+    }
+    points.push({t,incoming,outgoing,total:incoming+outgoing,byVenue});
+  }
+  return {first,last,points};
+}
+const levels=[
+  {from:0,nl:"Rustig",en:"Quiet"},
+  {from:2,nl:"Druk",en:"Busy"},
+  {from:5,nl:"Erg druk",en:"Very busy"}
+];
+function statusFor(events,date,now,forecast) {
+  const today=date===now.date;
+  if (!events.length) return ["Geen evenementen in de agenda voor deze dag.","No events listed for this day."];
+  if (!today) {
+    const peak=forecast.points.reduce((a,b)=>a.total>=b.total?a:b);
+    return ["De meeste evenementendrukte wordt rond "+clock(peak.t)+" verwacht.",
+            "Event crowds are expected to peak around "+clock(peak.t)+"."];
+  }
+  const ends=events.filter(e=>e.end>now.minute && e.end-now.minute<=45).sort((a,b)=>a.end-b.end);
+  if(ends.length) {
+    const e=ends[0], delta=e.end-now.minute;
+    const n=Math.max(5,Math.round(delta/5)*5);
+    return [e.name+" is naar verwachting "+(delta<5?"binnen enkele minuten":"over ongeveer "+n+" minuten")+" afgelopen.",
+            e.name+" is expected to finish "+(delta<5?"in a few minutes":"in about "+n+" minutes")+"."];
+  }
+  const total=events.reduce((sum,e)=>{const [arrive,leave]=flows(e,now.minute); return sum+arrive+leave;},0);
+  const leaving=events.filter(e=>now.minute>=e.end && now.minute<e.end+VENUES[e.venue].walk+35)
+    .sort((a,b)=>flows(b,now.minute)[1]-flows(a,now.minute)[1]);
+  if(leaving.length && total<5) {
+    const name=leaving[0].name;
+    return ["Bezoekers van "+name+" lopen rond deze tijd naar het station.",
+            "Visitors leaving "+name+" are expected at the station around now."];
+  }
+  if(total>=5) return ["Door de evenementen is het nu waarschijnlijk erg druk op Bijlmer ArenA.",
+                       "The station is likely very busy with event crowds now."];
+  if(total>=2) return ["Door de evenementen is het nu waarschijnlijk druk op Bijlmer ArenA.",
+                       "The station is likely busy with event crowds now."];
+  return ["Er wordt nu weinig extra drukte door evenementen verwacht.",
+          "Little extra crowding from events is expected right now."];
+}
+const $=id=>document.getElementById(id);
+let allEvents, today, selected, events, forecast, weekCeiling=6, previousMessage="";
+function english(text) {
+  const span=document.createElement("span");
+  span.className="en"; span.lang="en"; span.textContent=text;
+  return span;
+}
+function setMessage(lines) {
+  const signature=JSON.stringify(lines);
+  if(signature!==previousMessage) {
+    $("message").replaceChildren(lines[0],english(lines[1]));
+    previousMessage=signature;
+  }
+}
+function navigation() {
+  const buttons=[];
+  weekCeiling=6;
+  for(let offset=0;offset<=7;offset++) {
+    const date=shift(today,offset);
+    const entries=dayEvents(allEvents,date);
+    if(entries.length) {
+      const high=Math.max(...profile(entries).points.map(p=>p.total));
+      weekCeiling=Math.max(weekCeiling,Math.ceil(high));
+    }
+    const button=document.createElement("button");
+    button.type="button"; button.dataset.date=date;
+    const nl=pretty(date,"nl-NL"), en=pretty(date,"en-GB");
+    button.append(offset===0?"Vandaag":offset===1?"Morgen":nl,
+      english(offset===0?"Today":offset===1?"Tomorrow":en));
+    button.title=nl+" / "+en;
+    button.addEventListener("click",()=>selectDay(date));
+    buttons.push(button);
+  }
+  $("dates").replaceChildren(...buttons);
+}
+function eventRow(e) {
+  const row=document.createElement("tr"), name=row.insertCell();
+  const link=document.createElement("a");
+  link.textContent=e.name; link.href=e.source;
+  const venue=document.createElement("small");
+  venue.textContent=VENUES[e.venue].name;
+  const dot=document.createElement("span");
+  dot.className="dot"; dot.style.setProperty("--dot",VENUES[e.venue].colour);
+  name.append(dot,link,venue);
+  for(const t of [e.doors,e.start,e.end]) {
+    const cell=row.insertCell(); cell.className="time";
+    cell.textContent=clock(t)+(t<0?" −1d":t>=1440?" +1d":"");
+  }
+  return row;
+}
+function selectDay(date) {
+  selected=date;
+  for(const button of $("dates").children)
+    button.setAttribute("aria-pressed",String(date===button.dataset.date));
+  events=dayEvents(allEvents,date);
+  forecast=events.length?profile(events):null;
+  $("events").replaceChildren(...events.map(eventRow));
+  $("forecast").hidden=!forecast;
+  refresh();
+}
+function draw(now) {
+  const chart=$("chart"), w=chart.clientWidth, h=chart.clientHeight;
+  if(!w || !h) return;
+  const ratio=window.devicePixelRatio || 1;
+  chart.width=Math.round(w*ratio); chart.height=Math.round(h*ratio);
+  const c=chart.getContext("2d"); c.scale(ratio,ratio);
+  const left=w<470?55:68,right=w-20,top=39,bottom=h-28;
+  const {points,first,last}=forecast;
+  // A fixed reference scale keeps the crowd descriptions comparable across dates.
+  const ceiling=weekCeiling;
+  const x=t=>left+(t-first)/(last-first)*(right-left);
+  const y=v=>bottom-v/ceiling*(bottom-top);
+  c.textAlign="left";
+  for(const l of levels) {
+    const line=y(l.from);
+    c.strokeStyle="#dce0df"; c.beginPath(); c.moveTo(left,line); c.lineTo(right,line); c.stroke();
+    c.fillStyle="#3d4749";c.font="600 11px Arial";c.fillText(l.nl,0,line-2);
+    c.fillStyle="#626a6c";c.font="10px Arial";c.fillText(l.en,0,line+10);
+  }
+  const base=points.map(()=>0);
+  for(const key of keys) {
+    c.beginPath();
+    points.forEach((p,i)=>{
+      const height=y(base[i]+p.byVenue[key]);
+      if(i===0)c.moveTo(x(p.t),height); else c.lineTo(x(p.t),height);
+    });
+    for(let i=points.length-1;i>=0;i--) {
+      c.lineTo(x(points[i].t),y(base[i]));base[i]+=points[i].byVenue[key];
+    }
+    c.closePath();c.fillStyle=VENUES[key].colour;c.fill();
+  }
+  c.fillStyle="#5f686a";c.font="11px monospace";c.textAlign="center";
+  const step=Math.max(1,Math.ceil((last-first)/60*50/(right-left)))*60;
+  for(let t=first;t<=last;t+=step)c.fillText(clock(t),x(t),h-7);
+  const marker=$("now");
+  const live=(dayNumber(now.date)-dayNumber(selected))*1440+now.minute;
+  marker.hidden=live<first || live>last;
+  let clockSpace=null;
+  if(!marker.hidden) {
+    const pos=(live-first)/5, a=points[Math.floor(pos)], b=points[Math.ceil(pos)];
+    const value=a.total+(b.total-a.total)*(pos%1), xx=x(live);
+    marker.style.left=xx+"px";marker.style.top=top+"px";marker.style.height=(bottom-top)+"px";
+    marker.style.setProperty("--offset",(y(value)-top)+"px");
+    const label=$("now-label"); label.textContent="Nu / Now "+clock(live);
+    const half=label.offsetWidth/2, middle=Math.max(half,Math.min(w-half,xx));
+    label.style.left=(middle-xx)+"px";
+    clockSpace={left:middle-half-3,right:middle+half+3,top:top-18,bottom:top};
+  }
+  // Promote only substantial local maxima with a visible rise on both sides.
+  const peaks=[];
+  for(let i=1;i<points.length-1;i++) {
+    const p=points[i];
+    if(p.total<0.6 || p.total<=points[i-1].total || p.total<points[i+1].total)continue;
+    const before=Math.min(...points.slice(Math.max(0,i-12),i).map(q=>q.total));
+    const after=Math.min(...points.slice(i+1,i+13).map(q=>q.total));
+    if(p.total-Math.max(before,after)>=Math.max(.35,p.total*.22))peaks.push(p);
+  }
+  const used=clockSpace?[clockSpace]:[];
+  for(const p of peaks.sort((a,b)=>b.total-a.total)) {
+    const arriving=p.incoming>p.outgoing;
+    const nl=arriving?"Naar de zalen":"Naar het station";
+    const en=arriving?"To the venues":"To the station";
+    c.font="600 11px Arial";
+    const half=Math.max(c.measureText(nl).width,c.measureText(en).width)/2+4;
+    const xx=Math.max(left+half,Math.min(right-half,x(p.t))), yy=y(p.total)-9;
+    const box={left:xx-half,right:xx+half,top:yy-22,bottom:yy};
+    if(used.some(r=>box.left<r.right && box.right>r.left && box.top<r.bottom && box.bottom>r.top))continue;
+    used.push(box);
+    c.fillStyle="#344044";c.fillText(nl,xx,yy-11);
+    c.fillStyle="#626a6c";c.font="10px Arial";c.fillText(en,xx,yy);
+  }
+  const peak=points.reduce((a,b)=>a.total>=b.total?a:b);
+  chart.setAttribute("aria-label","Piek rond "+clock(peak.t)+" / Peak around "+clock(peak.t));
+}
+function refresh() {
+  const now=localNow();
+  if(today!==now.date) {
+    const followToday=!selected || selected===today || selected<now.date || selected>shift(now.date,7);
+    today=now.date;navigation(); selectDay(followToday?today:selected);return;
+  }
+  setMessage(statusFor(events,selected,now,forecast));
+  if(forecast)draw(now);
+}
+try {
+  if(!Array.isArray(window.EVENTS))throw Error("schedule");
+  allEvents=window.EVENTS.map(schedule);
+  refresh();
+  window.setInterval(refresh,15000);
+  window.addEventListener("resize",refresh);
+  document.addEventListener("visibilitychange",refresh);
+} catch(error) {
+  setMessage(["De agenda kan niet worden geladen.","The event schedule could not be loaded."]);
+}
+
+</script></body></html>
