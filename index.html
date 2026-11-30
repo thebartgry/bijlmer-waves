@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bijlmer ArenA · Crowd forecast</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="events.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Bijlmer ArenA</h1>
+      <select id="day" aria-label="Forecast date"></select>
+    </header>
+    <p id="status" role="status"></p><noscript>Enable JavaScript to view the forecast.</noscript>
+    <div id="forecast" hidden>
+      <figure>
+        <figcaption>Forecast event crowding <span>(relative units)</span></figcaption>
+        <div class="plot">
+          <canvas id="chart" role="img"></canvas>
+          <div id="now" hidden><span id="now-label"></span><i aria-hidden="true"></i></div>
+        </div>
+      </figure>
+      <table aria-label="Event schedules and chart colour key">
+        <thead><tr><th scope="col">Event</th><th scope="col">Doors</th><th scope="col">Start</th><th scope="col">Est. end</th></tr></thead>
+        <tbody id="events"></tbody>
+      </table>
+      <details>
+        <summary>About this forecast</summary>
+        <p>Each band estimates the extra traffic at the station from one venue. Arrivals spread out before a show or match. Departures cluster after the expected finish, allowing time to walk to the station. The scale is shared across dates.</p>
+        <p>Times are local to Amsterdam. Select an event name for its published schedule. The forecast uses manually entered events and assumed crowd sizes. Commuter traffic and service disruptions are outside its scope.</p>
+      </details>
+    </div>
+  </main>
+</body>
+</html>
